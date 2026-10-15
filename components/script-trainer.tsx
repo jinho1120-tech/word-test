@@ -44,11 +44,14 @@ export function ScriptTrainer({ accent, profileName }: ScriptTrainerProps) {
   const [isTranslating, setIsTranslating] = useState(false)
 
   const sentences = useMemo(() => {
-    if (!script) return []
-    const match = script.match(/[^.!?]+[.!?]+/g)
-    if (match) return match.map(s => s.trim()).filter(Boolean)
-    return [script.trim()]
-  }, [script])
+    if (!script) return [];
+    return script
+      .replace(/([.!?])\s+/g, "$1|||")
+      .replace(/\n\s*\n/g, "|||")
+      .split("|||")
+      .map(s => s.replace(/\n/g, " ").trim())
+      .filter(Boolean);
+  }, [script]);
   
   const [isAnalyzingImage, setIsAnalyzingImage] = useState(false)
   const [isPlayingTTS, setIsPlayingTTS] = useState(false)
@@ -157,7 +160,7 @@ export function ScriptTrainer({ accent, profileName }: ScriptTrainerProps) {
 
     if ((mode === "step" || mode === "interpret") && koTranslations.length === 0) {
       setIsTranslating(true)
-      const res = await translateScriptWithGemini(script)
+      const res = await translateScriptWithGemini(sentences)
       if (res.success && res.translations) {
         setKoTranslations(res.translations)
       } else {
