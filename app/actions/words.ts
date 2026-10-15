@@ -533,22 +533,23 @@ export async function extractSpeechScriptWithGemini(base64Image: string, mimeTyp
 }
 
 // 💡 [복구 완료] 대본 동시통역용 번역 함수
-export async function translateScriptWithGemini(script: string) {
+export async function translateScriptWithGemini(sentences: string[]) {
   try {
     const apiKey = process.env.GEMINI_API_KEY?.trim();
     if (!apiKey) return { success: false, error: "API 키가 등록되지 않았습니다." };
 
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`;
     
+    // 💡 [핵심] 입력된 배열의 개수와 동일한 1:1 번역 배열을 요구합니다.
     const promptText = `
-다음 영어 대본을 한 문장씩 자연스러운 한국어로 번역하세요.
-각 문장별 번역을 순수한 JSON 배열 형태로만 출력하세요. (다른 설명이나 마크다운 코드블록 절대 금지)
+다음 제공된 영어 문장 배열을 순서대로 자연스러운 한국어로 번역하세요.
+입력된 배열의 개수(${sentences.length}개)와 **정확히 동일한 개수**의 번역 결과를 가진 순수한 JSON 문자열 배열 형태로만 출력하세요. (다른 설명이나 마크다운 코드블록 절대 금지)
 
-[대본]
-${script}
+[입력된 영어 문장 배열]
+${JSON.stringify(sentences)}
 
 [출력 예시]
-["안녕, 얘들아!", "나는 방과 후 클럽에 가입할까 생각 중이야.", "뜨개질 클럽에 들어갈 거야."]
+["엄마에게, 용돈 좀 더 주실 수 있나요?", "서점에 가고 싶어요.", "책을 좀 사야 해요."]
     `.trim();
 
     const response = await fetch(endpoint, {
@@ -572,6 +573,7 @@ ${script}
     return { success: false, error: `서버 에러: ${e.message}` };
   }
 }
+
 
 // 💡 [복구 완료] 원어민 TTS 및 발음 평가 통신을 위한 Azure 토큰 발급 함수
 export async function getAzureSpeechToken() {
