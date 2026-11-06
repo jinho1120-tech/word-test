@@ -15,6 +15,31 @@ function assertProfile(profile: string): asserts profile is Profile {
   }
 }
 
+// 💡 지수 백오프(Exponential Backoff)를 적용한 Gemini API 전용 fetch 헬퍼
+async function fetchWithRetry(url: string, options: RequestInit, retries = 3, delay = 1000): Promise<Response> {
+  try {
+    const response = await fetch(url, options)
+
+    // 429(Rate Limit) 또는 5xx(서버 과부하/일시 오류) 발생 시 재시도
+    if (!response.ok && (response.status === 429 || response.status >= 500)) {
+      if (retries > 0) {
+        console.warn(`[Gemini API] 상태 코드 ${response.status} 발생. ${delay}ms 후 재시도합니다... (남은 횟수: ${retries}회)`)
+        await new Promise((resolve) => setTimeout(resolve, delay))
+        return fetchWithRetry(url, options, retries - 1, delay * 2)
+      }
+    }
+    return response
+  } catch (error) {
+    // 네트워크 연결 단절 또는 타임아웃 발생 시 재시도
+    if (retries > 0) {
+      console.warn(`[Gemini API] 네트워크 에러 발생. ${delay}ms 후 재시도합니다... (남은 횟수: ${retries}회)`)
+      await new Promise((resolve) => setTimeout(resolve, delay))
+      return fetchWithRetry(url, options, retries - 1, delay * 2)
+    }
+    throw error
+  }
+}
+
 export async function getWords(profile: string, date: string): Promise<WordEntry[]> {
   assertProfile(profile)
   return db
@@ -132,10 +157,10 @@ export async function updateWord(
 // 💡 [클렌징 규칙이 강화된 사진 스캔 함수]
 export async function scanImageWithGemini(base64Image: string, mimeType: string) {
   try {
-    const apiKey = process.env.GEMINI_API_KEY?.trim();
-    if (!apiKey) return { success: false, error: "API 키가 등록되지 않았습니다." };
+    const apiKey = process.env.GEMINI_API_KEY?.trim()
+    if (!apiKey) return { success: false, error: "API 키가 등록되지 않았습니다." }
 
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`
     
     const promptText = `
 이 이미지 속 표나 텍스트에서 '단어' 목록만 필터링하여 추출해줘.
@@ -157,9 +182,9 @@ export async function scanImageWithGemini(base64Image: string, mimeType: string)
 - 'example': 이미지 표에 '영어 뜻(English Definition)'이나 '예문/설명' 열이 있다면 추출해줘. 없으면 빈값 "".
 
 결과는 반드시 [{"word": "Canada", "meaning": "캐나다", "example": ""}] 형태의 순수 JSON 배열로만 출력해.
-    `.trim();
+    `.trim()
 
-    const response = await fetch(endpoint, {
+    const response = await fetchWithRetry(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       cache: "no-store",
@@ -167,25 +192,25 @@ export async function scanImageWithGemini(base64Image: string, mimeType: string)
         contents: [{ parts: [{ text: promptText }, { inline_data: { mime_type: mimeType, data: base64Image } }] }],
         generationConfig: { temperature: 0.1, responseMimeType: "application/json" }
       })
-    });
+    })
 
-    if (!response.ok) return { success: false, error: "구글 AI 응답 실패" };
-    const data = await response.json();
+    if (!response.ok) return { success: false, error: "구글 AI 응답 실패" }
+    const data = await response.json()
     
     if (!data.candidates || data.candidates.length === 0) {
-      return { success: false, error: "응답 없음" };
+      return { success: false, error: "응답 없음" }
     }
 
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
-    const cleanText = text.replace(/```json/g, "").replace(/```/g, "").trim();
+    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "[]"
+    const cleanText = text.replace(/```json/g, "").replace(/```/g, "").trim()
 
     try {
-      return { success: true, words: JSON.parse(cleanText) };
+      return { success: true, words: JSON.parse(cleanText) }
     } catch {
-      return { success: false, error: "파싱 실패" };
+      return { success: false, error: "파싱 실패" }
     }
   } catch (e: any) {
-    return { success: false, error: `서버 에러: ${e.message}` };
+    return { success: false, error: `서버 에러: ${e.message}` }
   }
 }
 
@@ -223,16 +248,16 @@ export async function getLatestActiveDate(profile: string): Promise<string | nul
 
 export async function generateContextQuiz(words: { word: string, meaning: string }[], quizType: "context" | "speaking" = "context") {
   try {
-    const apiKey = process.env.GEMINI_API_KEY?.trim();
-    if (!apiKey) return { success: false, error: "API 키가 등록되지 않았습니다." };
+    const apiKey = process.env.GEMINI_API_KEY?.trim()
+    if (!apiKey) return { success: false, error: "API 키가 등록되지 않았습니다." }
 
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`
     
-    const themes = ["신나는 학교 생활", "가족과의 따뜻한 일상", "신나는 해외 여행", "베스트 프렌드와의 놀이", "즐거운 취미 생활"];
-    const randomTheme = themes[Math.floor(Math.random() * themes.length)];
-    const randomSeed = Math.random().toString(36).substring(7);
+    const themes = ["신나는 학교 생활", "가족과의 따뜻한 일상", "신나는 해외 여행", "베스트 프렌드와의 놀이", "즐거운 취미 생활"]
+    const randomTheme = themes[Math.floor(Math.random() * themes.length)]
+    const randomSeed = Math.random().toString(36).substring(7)
 
-    let promptText = "";
+    let promptText = ""
 
     if (quizType === "speaking") {
       promptText = `
@@ -279,7 +304,7 @@ export async function generateContextQuiz(words: { word: string, meaning: string
 
       [요청 단어 목록]
       ${JSON.stringify(words)}
-      `.trim();
+      `.trim()
     } else {
       promptText = `
       너는 한국의 초등학생을 위한 친절하고 다정한 영어 선생님이야.
@@ -303,12 +328,12 @@ export async function generateContextQuiz(words: { word: string, meaning: string
 
       [요청 단어 목록]
       ${JSON.stringify(words)}
-      `.trim();
+      `.trim()
     }
 
-    const temp = quizType === "speaking" ? 0.3 : 0.9;
+    const temp = quizType === "speaking" ? 0.3 : 0.9
 
-    const response = await fetch(endpoint, {
+    const response = await fetchWithRetry(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       cache: "no-store",
@@ -316,83 +341,83 @@ export async function generateContextQuiz(words: { word: string, meaning: string
         contents: [{ parts: [{ text: promptText }] }],
         generationConfig: { temperature: temp }
       })
-    });
+    })
 
     if (!response.ok) {
       if (response.status === 429) {
-        return { success: false, isRateLimit: true, error: "AI 사용량 초과" };
+        return { success: false, isRateLimit: true, error: "AI 사용량 초과" }
       }
-      return { success: false, error: `구글 AI 에러: ${response.status}` };
+      return { success: false, error: `구글 AI 에러: ${response.status}` }
     }
     
-    const data = await response.json();
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
-    const cleanText = text.replace(/```json/g, "").replace(/```/g, "").trim();
+    const data = await response.json()
+    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "[]"
+    const cleanText = text.replace(/```json/g, "").replace(/```/g, "").trim()
 
     try {
-      return { success: true, quizData: JSON.parse(cleanText) };
+      return { success: true, quizData: JSON.parse(cleanText) }
     } catch {
-      return { success: false, error: "AI가 준 답변을 해석할 수 없습니다." };
+      return { success: false, error: "AI가 준 답변을 해석할 수 없습니다." }
     }
   } catch (e: any) {
-    return { success: false, error: `서버 통신 에러: ${e.message}` };
+    return { success: false, error: `서버 통신 에러: ${e.message}` }
   }
 }
 
 // 💡 [복구 완료] 발음 코칭 피드백 생성 함수
 export async function generateSpeakingCoachFeedback(data: {
-  sentence: string;
-  childName: string;
-  pronResult: { score: number; accuracy: number; fluency: number; completeness: number; prosody: number };
-  wordScores: { text: string; score: number; errorType?: string; phonemes: { phoneme: string; score: number }[] }[];
-  actualSpoken?: string;
+  sentence: string
+  childName: string
+  pronResult: { score: number; accuracy: number; fluency: number; completeness: number; prosody: number }
+  wordScores: { text: string; score: number; errorType?: string; phonemes: { phoneme: string; score: number }[] }[]
+  actualSpoken?: string
 }) {
   try {
-    const apiKey = process.env.GEMINI_API_KEY?.trim();
-    if (!apiKey) return { success: false, error: "API 키가 등록되지 않았습니다." };
+    const apiKey = process.env.GEMINI_API_KEY?.trim()
+    if (!apiKey) return { success: false, error: "API 키가 등록되지 않았습니다." }
 
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`
 
     const lowAccuracyWords = data.wordScores
       .filter(w => w.score < 80 || w.errorType === "Omission" || w.phonemes.some(p => p.score < 70))
       .map(w => {
-        const badPhonemes = w.phonemes.filter(p => p.score < 70).map(p => p.phoneme).join(", ");
-        return `- 단어: "${w.text}" (상태: ${w.errorType || "발음미흡"}${badPhonemes ? `, 미흡한 발음기호: [${badPhonemes}]` : ""})`;
+        const badPhonemes = w.phonemes.filter(p => p.score < 70).map(p => p.phoneme).join(", ")
+        return `- 단어: "${w.text}" (상태: ${w.errorType || "발음미흡"}${badPhonemes ? `, 미흡한 발음기호: [${badPhonemes}]` : ""})`
       })
-      .join("\n");
+      .join("\n")
 
-    const needsProsodyTip = data.pronResult.fluency < 80 || data.pronResult.prosody < 75;
+    const needsProsodyTip = data.pronResult.fluency < 80 || data.pronResult.prosody < 75
 
-    const cleanSentence = data.sentence.replace(/[^a-zA-Z0-9\s]/g, '').toLowerCase().trim();
-    const cleanActualSpoken = data.actualSpoken ? data.actualSpoken.replace(/[^a-zA-Z0-9\s]/g, '').toLowerCase().trim() : "";
+    const cleanSentence = data.sentence.replace(/[^a-zA-Z0-9\s]/g, '').toLowerCase().trim()
+    const cleanActualSpoken = data.actualSpoken ? data.actualSpoken.replace(/[^a-zA-Z0-9\s]/g, '').toLowerCase().trim() : ""
     
-    let memorizationRule = "";
-    let spokenContext = "";
+    let memorizationRule = ""
+    let spokenContext = ""
     
     if (data.actualSpoken) {
-      spokenContext = `\n[아이가 실제로 마이크에 말한 문장]\n"${data.actualSpoken}"`;
+      spokenContext = `\n[아이가 실제로 마이크에 말한 문장]\n"${data.actualSpoken}"`
       
       if (cleanSentence !== cleanActualSpoken) {
-        memorizationRule = `3. [암기 피드백]: [정답 문장]과 [실제로 말한 문장]의 단어가 다르거나 빠진 부분이 있어. "원래는 '~'인데, '~'라고 말했네? 다음엔 정확하게 외워서 말해보자!"라고 다정하게 짚어줘. (단, 쉼표나 마침표 같은 문장 부호 차이는 절대로 지적하지 마!)`;
+        memorizationRule = `3. [암기 피드백]: [정답 문장]과 [실제로 말한 문장]의 단어가 다르거나 빠진 부분이 있어. "원래는 '~'인데, '~'라고 말했네? 다음엔 정확하게 외워서 말해보자!"라고 다정하게 짚어줘. (단, 쉼표나 마침표 같은 문장 부호 차이는 절대로 지적하지 마!)`
       } else {
-        memorizationRule = `3. [암기 피드백]: 문장을 글자 하나 틀리지 않고 완벽하게 외워서 말했어! "문장도 완벽하게 다 외워서 말했네! 진짜 최고야!"라고 폭풍 칭찬해줘. (쉼표나 마침표, 대소문자 차이는 절대 지적 금지)`;
+        memorizationRule = `3. [암기 피드백]: 문장을 글자 하나 틀리지 않고 완벽하게 외워서 말했어! "문장도 완벽하게 다 외워서 말했네! 진짜 최고야!"라고 폭풍 칭찬해줘. (쉼표나 마침표, 대소문자 차이는 절대 지적 금지)`
       }
     } else {
-      memorizationRule = `3. 오직 발음과 유창성에 대해서만 칭찬과 피드백을 제공해. (절대 "외워서 말해보자"거나 "암기"와 관련된 단어를 쓰지 마!)`;
+      memorizationRule = `3. 오직 발음과 유창성에 대해서만 칭찬과 피드백을 제공해. (절대 "외워서 말해보자"거나 "암기"와 관련된 단어를 쓰지 마!)`
     }
 
-    let wordRule = "";
+    let wordRule = ""
     if (lowAccuracyWords.trim()) {
-      wordRule = "4. [주의가 필요한 단어] 중 1개의 발음 팁(입모양 등)을 쉽게 알려줘.";
+      wordRule = "4. [주의가 필요한 단어] 중 1개의 발음 팁(입모양 등)을 쉽게 알려줘."
     } else {
-      wordRule = "4. 단어의 발음이 모두 훌륭하므로, 특정 단어의 발음을 고치라는 지적이나 팁은 절대로 쓰지 마!";
+      wordRule = "4. 단어의 발음이 모두 훌륭하므로, 특정 단어의 발음을 고치라는 지적이나 팁은 절대로 쓰지 마!"
     }
 
-    let prosodyRule = "";
+    let prosodyRule = ""
     if (needsProsodyTip) {
-      prosodyRule = `5. 유창성이나 억양 점수가 낮으므로 화면의 스피커(원어민 목소리)를 듣고 '멜로디와 리듬'을 흉내내도록 짧게 유도해줘.`;
+      prosodyRule = `5. 유창성이나 억양 점수가 낮으므로 화면의 스피커(원어민 목소리)를 듣고 '멜로디와 리듬'을 흉내내도록 짧게 유도해줘.`
     } else {
-      prosodyRule = `5. 유창성과 억양 점수가 이미 훌륭하므로 억양/리듬에 대한 지적이나 팁은 생략해.`;
+      prosodyRule = `5. 유창성과 억양 점수가 이미 훌륭하므로 억양/리듬에 대한 지적이나 팁은 생략해.`
     }
 
     const promptText = `
@@ -413,9 +438,9 @@ ${memorizationRule}
 ${wordRule}
 ${prosodyRule}
 6. 다정하고 친근한 이모지를 사용해.
-    `.trim();
+    `.trim()
 
-    const response = await fetch(endpoint, {
+    const response = await fetchWithRetry(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       cache: "no-store",
@@ -423,25 +448,25 @@ ${prosodyRule}
         contents: [{ parts: [{ text: promptText }] }],
         generationConfig: { temperature: 0.7 }
       })
-    });
+    })
 
-    if (!response.ok) return { success: false, error: "구글 AI 응답 실패" };
-    const resData = await response.json();
-    const feedback = resData.candidates?.[0]?.content?.parts?.[0]?.text || "💡 조금만 더 힘을 내서 또박또박 읽어볼까요?";
+    if (!response.ok) return { success: false, error: "구글 AI 응답 실패" }
+    const resData = await response.json()
+    const feedback = resData.candidates?.[0]?.content?.parts?.[0]?.text || "💡 조금만 더 힘을 내서 또박또박 읽어볼까요?"
 
-    return { success: true, feedback: feedback.trim() };
+    return { success: true, feedback: feedback.trim() }
   } catch (error: any) {
-    return { success: false, feedback: "💡 스피커 버튼을 누르고 선생님 목소리를 똑같이 따라 해볼까요? 🎶" };
+    return { success: false, feedback: "💡 스피커 버튼을 누르고 선생님 목소리를 똑같이 따라 해볼까요? 🎶" }
   }
 }
 
 // 💡 [추가 완료] 깐깐한 중학교 AI 선생님의 학교 시험용 뜻/품사 채점 함수
 export async function gradeKoreanMeaningWithGemini(expected: string, user: string) {
   try {
-    const apiKey = process.env.GEMINI_API_KEY?.trim();
-    if (!apiKey) return { isCorrect: false, feedback: "API 키 없음" };
+    const apiKey = process.env.GEMINI_API_KEY?.trim()
+    if (!apiKey) return { isCorrect: false, feedback: "API 키 없음" }
 
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`
 
     const promptText = `
 당신은 깐깐한 중학교 영어 선생님입니다.
@@ -457,9 +482,9 @@ export async function gradeKoreanMeaningWithGemini(expected: string, user: strin
   "isCorrect": true,
   "feedback": "왜 틀렸는지(품사 오류 등), 혹은 맞았을 경우 칭찬하는 1~2문장의 짧고 다정한 한국어 피드백"
 }
-    `.trim();
+    `.trim()
 
-    const response = await fetch(endpoint, {
+    const response = await fetchWithRetry(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       cache: "no-store",
@@ -467,30 +492,30 @@ export async function gradeKoreanMeaningWithGemini(expected: string, user: strin
         contents: [{ parts: [{ text: promptText }] }],
         generationConfig: { temperature: 0.1, responseMimeType: "application/json" }
       })
-    });
+    })
 
-    if (!response.ok) throw new Error("API 실패");
-    const data = await response.json();
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
-    const cleanText = text.replace(/```json/g, "").replace(/```/g, "").trim();
-    return JSON.parse(cleanText);
+    if (!response.ok) throw new Error("API 실패")
+    const data = await response.json()
+    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "{}"
+    const cleanText = text.replace(/```json/g, "").replace(/```/g, "").trim()
+    return JSON.parse(cleanText)
   } catch (e) {
-    console.error("AI 뜻 채점 에러:", e);
+    console.error("AI 뜻 채점 에러:", e)
     // API 장애 시 띄어쓰기 무시하고 단순 문자열 비교로 Fallback 처리
     return {
       isCorrect: expected.replace(/\s/g, "").includes(user.replace(/\s/g, "")),
       feedback: "AI 채점 서버에 연결하지 못해 자동 채점되었습니다."
-    };
+    }
   }
 }
 
 // 💡 [복구 완료] 대본 사진에서 텍스트를 추출하는 함수
 export async function extractSpeechScriptWithGemini(base64Image: string, mimeType: string) {
   try {
-    const apiKey = process.env.GEMINI_API_KEY?.trim();
-    if (!apiKey) return { success: false, error: "API 키가 등록되지 않았습니다." };
+    const apiKey = process.env.GEMINI_API_KEY?.trim()
+    if (!apiKey) return { success: false, error: "API 키가 등록되지 않았습니다." }
 
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`
     
     const promptText = `
 이 이미지는 초등학생의 영어 학습지(워크시트)입니다. 
@@ -501,9 +526,9 @@ export async function extractSpeechScriptWithGemini(base64Image: string, mimeTyp
 2. 뚝뚝 끊어진 문장들을 하나로 자연스럽게 이어서, 아이가 발표(Speech) 연습을 할 수 있는 **하나의 완성된 영어 문단(Paragraph)**으로 만들어주세요.
 3. 지저분한 기호, 화살표, 한글 뜻, 점수 표시 등은 모두 무시하고 오직 "완성된 영어 문단 텍스트"만 출력하세요.
 4. "Here is the text" 같은 부연 설명은 절대 하지 말고, 오직 완성된 영어 텍스트만 결과로 반환하세요.
-    `.trim();
+    `.trim()
 
-    const response = await fetch(endpoint, {
+    const response = await fetchWithRetry(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       cache: "no-store",
@@ -511,36 +536,35 @@ export async function extractSpeechScriptWithGemini(base64Image: string, mimeTyp
         contents: [{ parts: [{ text: promptText }, { inline_data: { mime_type: mimeType, data: base64Image } }] }],
         generationConfig: { temperature: 0.2 } 
       })
-    });
+    })
 
-    if (!response.ok) return { success: false, error: "구글 AI 응답 실패" };
-    const data = await response.json();
+    if (!response.ok) return { success: false, error: "구글 AI 응답 실패" }
+    const data = await response.json()
     
     if (!data.candidates || data.candidates.length === 0) {
-      return { success: false, error: "응답 없음" };
+      return { success: false, error: "응답 없음" }
     }
 
-    const scriptText = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    const scriptText = data.candidates?.[0]?.content?.parts?.[0]?.text || ""
     
     if (!scriptText.trim()) {
-       return { success: false, error: "텍스트를 추출하지 못했습니다." };
+       return { success: false, error: "텍스트를 추출하지 못했습니다." }
     }
 
-    return { success: true, script: scriptText.trim() };
+    return { success: true, script: scriptText.trim() }
   } catch (e: any) {
-    return { success: false, error: `서버 에러: ${e.message}` };
+    return { success: false, error: `서버 에러: ${e.message}` }
   }
 }
 
 // 💡 [복구 완료] 대본 동시통역용 번역 함수
 export async function translateScriptWithGemini(sentences: string[]) {
   try {
-    const apiKey = process.env.GEMINI_API_KEY?.trim();
-    if (!apiKey) return { success: false, error: "API 키가 등록되지 않았습니다." };
+    const apiKey = process.env.GEMINI_API_KEY?.trim()
+    if (!apiKey) return { success: false, error: "API 키가 등록되지 않았습니다." }
 
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`
     
-    // 💡 [핵심] 입력된 배열의 개수와 동일한 1:1 번역 배열을 요구합니다.
     const promptText = `
 다음 제공된 영어 문장 배열을 순서대로 자연스러운 한국어로 번역하세요.
 입력된 배열의 개수(${sentences.length}개)와 **정확히 동일한 개수**의 번역 결과를 가진 순수한 JSON 문자열 배열 형태로만 출력하세요. (다른 설명이나 마크다운 코드블록 절대 금지)
@@ -550,9 +574,9 @@ ${JSON.stringify(sentences)}
 
 [출력 예시]
 ["엄마에게, 용돈 좀 더 주실 수 있나요?", "서점에 가고 싶어요.", "책을 좀 사야 해요."]
-    `.trim();
+    `.trim()
 
-    const response = await fetch(endpoint, {
+    const response = await fetchWithRetry(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       cache: "no-store",
@@ -560,28 +584,27 @@ ${JSON.stringify(sentences)}
         contents: [{ parts: [{ text: promptText }] }],
         generationConfig: { temperature: 0.1 } 
       })
-    });
+    })
 
-    if (!response.ok) return { success: false, error: "구글 AI 응답 실패" };
-    const data = await response.json();
+    if (!response.ok) return { success: false, error: "구글 AI 응답 실패" }
+    const data = await response.json()
     
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
-    const cleanText = text.replace(/```json/g, "").replace(/```/g, "").trim();
+    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "[]"
+    const cleanText = text.replace(/```json/g, "").replace(/```/g, "").trim()
 
-    return { success: true, translations: JSON.parse(cleanText) };
+    return { success: true, translations: JSON.parse(cleanText) }
   } catch (e: any) {
-    return { success: false, error: `서버 에러: ${e.message}` };
+    return { success: false, error: `서버 에러: ${e.message}` }
   }
 }
-
 
 // 💡 [복구 완료] 원어민 TTS 및 발음 평가 통신을 위한 Azure 토큰 발급 함수
 export async function getAzureSpeechToken() {
   try {
-    const key = process.env.AZURE_SPEECH_KEY || process.env.NEXT_PUBLIC_AZURE_SPEECH_KEY;
-    const region = process.env.AZURE_SPEECH_REGION || process.env.NEXT_PUBLIC_AZURE_SPEECH_REGION;
+    const key = process.env.AZURE_SPEECH_KEY || process.env.NEXT_PUBLIC_AZURE_SPEECH_KEY
+    const region = process.env.AZURE_SPEECH_REGION || process.env.NEXT_PUBLIC_AZURE_SPEECH_REGION
 
-    if (!key || !region) return { success: false, error: "Azure 설정이 없습니다." };
+    if (!key || !region) return { success: false, error: "Azure 설정이 없습니다." }
 
     const response = await fetch(`https://${region}.api.cognitive.microsoft.com/sts/v1.0/issueToken`, {
       method: "POST",
@@ -590,13 +613,13 @@ export async function getAzureSpeechToken() {
         "Content-Type": "application/x-www-form-urlencoded"
       },
       cache: "no-store"
-    });
+    })
 
-    if (!response.ok) return { success: false, error: "토큰 발급 실패" };
-    const token = await response.text();
+    if (!response.ok) return { success: false, error: "토큰 발급 실패" }
+    const token = await response.text()
     
-    return { success: true, token, region };
+    return { success: true, token, region }
   } catch (e: any) {
-    return { success: false, error: `서버 에러: ${e.message}` };
+    return { success: false, error: `서버 에러: ${e.message}` }
   }
 }
