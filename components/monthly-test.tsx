@@ -5,6 +5,7 @@ import { CalendarDays, Loader2, BookOpenCheck, Volume2, ChevronDown, ChevronUp }
 import { getMonthlyWords, getAzureSpeechToken, type Profile } from "@/app/actions/words"
 import { WordQuiz, type QuizWord } from "@/components/word-quiz"
 import { HapticButton } from "@/components/haptic-button"
+import { haptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
 
 const SUBJECT_ORDER = ["리딩", "스피킹", "문법", "단어"]
@@ -195,13 +196,16 @@ export function MonthlyTest({ profile, initialMonth, accent }: { profile: Profil
               {showWordList ? <ChevronUp className="size-4 text-muted-foreground" /> : <ChevronDown className="size-4 text-muted-foreground" />}
             </HapticButton>
             {showWordList && (
-              <ul className="max-h-[min(55vh,440px)] overflow-y-auto border-t border-border p-2">
+              <ul className="max-h-[min(55vh,440px)] touch-pan-y overscroll-y-contain overflow-y-auto border-t border-border p-2" style={{ WebkitOverflowScrolling: "touch" }}>
                 {subjectWords.map((word, index) => (
                   <li key={word.id}>
-                    <HapticButton
-                      hapticLabel={`${word.word} 발음 듣기`}
-                      onClick={() => playWordPronunciation(word.word)}
-                      wrapperClassName="relative flex w-full"
+                    <button
+                      type="button"
+                      aria-label={`${word.word} 발음 듣기`}
+                      onClick={() => {
+                        haptic()
+                        void playWordPronunciation(word.word)
+                      }}
                       className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors hover:bg-muted/70 active:bg-muted"
                     >
                       <span className="w-6 shrink-0 text-center text-xs font-semibold tabular-nums text-muted-foreground">{index + 1}</span>
@@ -210,7 +214,7 @@ export function MonthlyTest({ profile, initialMonth, accent }: { profile: Profil
                         <span className="mt-0.5 block break-words text-xs text-muted-foreground">{word.meaning}</span>
                       </span>
                       <Volume2 className={`size-5 shrink-0 ${playingWord === word.word ? "animate-pulse" : ""}`} style={{ color: playingWord === word.word ? accent : "var(--muted-foreground)" }} />
-                    </HapticButton>
+                    </button>
                   </li>
                 ))}
               </ul>
