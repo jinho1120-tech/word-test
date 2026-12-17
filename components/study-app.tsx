@@ -1,15 +1,16 @@
 "use client"
 
 import { useState, useMemo, useEffect } from "react"
-import { GraduationCap, Pencil, Ghost, Mic } from "lucide-react"
+import { GraduationCap, Pencil, Ghost, Mic, CalendarDays } from "lucide-react"
 import { WordQuiz, type QuizWord } from "@/components/word-quiz"
 import { WordManager } from "@/components/word-manager"
 import { ScriptTrainer } from "@/components/script-trainer"
 import { HapticButton } from "./haptic-button"
 import type { Profile } from "@/app/actions/words"
 import { cn } from "@/lib/utils"
+import { MonthlyTest } from "@/components/monthly-test"
 
-type Mode = "quiz" | "wrong" | "script" | "manage"
+type Mode = "quiz" | "wrong" | "script" | "manage" | "monthly"
 
 const ALL_SUBJECTS = ["전체", "리딩", "스피킹", "문법", "단어"]
 
@@ -30,7 +31,7 @@ export function StudyApp({ profile, date, words, wrongWords, accent }: { profile
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="grid grid-cols-4 gap-1 sm:gap-1.5 rounded-2xl border border-border bg-muted/50 p-1 sm:p-1.5">
+      <div className="grid grid-cols-5 gap-1 sm:gap-1.5 rounded-2xl border border-border bg-muted/50 p-1 sm:p-1.5">
         <HapticButton
           hapticLabel="날짜별 퀴즈 탭"
           onClick={() => setMode("quiz")}
@@ -61,6 +62,14 @@ export function StudyApp({ profile, date, words, wrongWords, accent }: { profile
         </HapticButton>
         
         <HapticButton
+          hapticLabel="월간 테스트 탭"
+          onClick={() => setMode("monthly")}
+          wrapperClassName="relative flex h-full"
+          className={cn("w-full h-full flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 rounded-xl py-2 sm:py-2.5 text-[11px] sm:text-sm font-semibold transition-colors", mode === "monthly" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground/80")}
+        >
+          <CalendarDays className="size-4 shrink-0" /> <span className="hidden sm:inline">월간</span> 테스트
+        </HapticButton>
+        <HapticButton
           hapticLabel="단어 입력 탭"
           onClick={() => setMode("manage")}
           wrapperClassName="relative flex h-full"
@@ -70,7 +79,7 @@ export function StudyApp({ profile, date, words, wrongWords, accent }: { profile
         </HapticButton>
       </div>
 
-      {mode !== "manage" && mode !== "script" && (
+      {mode !== "manage" && mode !== "script" && mode !== "monthly" && (
         <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
           {availableSubjects.map((s) => (
             <HapticButton
@@ -104,6 +113,7 @@ export function StudyApp({ profile, date, words, wrongWords, accent }: { profile
       )}
 
       {mode === "script" && <ScriptTrainer accent={accent} profileName={profile} />}
+      {mode === "monthly" && <MonthlyTest profile={profile} initialMonth={date.slice(0, 7)} accent={accent} />}
       {mode === "manage" && <WordManager profile={profile} date={date} words={words} accent={accent} />}
     </div>
   )
