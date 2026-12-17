@@ -116,6 +116,7 @@ export function MonthlyTest({ profile, initialMonth, accent }: { profile: Profil
             accent={accent}
             allowedQuizTypes={["standard", "context"]}
             initialQuizType="standard"
+            monthlyTest
           />
         </div>
       )}
