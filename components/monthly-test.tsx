@@ -1,13 +1,15 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
-import { CalendarDays, Loader2, BookOpenCheck } from "lucide-react"
-import { getMonthlyWords, type Profile } from "@/app/actions/words"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { CalendarDays, Loader2, BookOpenCheck, Volume2, ChevronDown, ChevronUp } from "lucide-react"
+import { getMonthlyWords, getAzureSpeechToken, type Profile } from "@/app/actions/words"
 import { WordQuiz, type QuizWord } from "@/components/word-quiz"
 import { HapticButton } from "@/components/haptic-button"
 import { cn } from "@/lib/utils"
 
 const SUBJECT_ORDER = ["리딩", "스피킹", "문법", "단어"]
+const pronunciationCache = new Map<string, string>()
+
 
 export function MonthlyTest({ profile, initialMonth, accent }: { profile: Profile; initialMonth: string; accent: string }) {
   const [month, setMonth] = useState(initialMonth)
@@ -15,6 +17,9 @@ export function MonthlyTest({ profile, initialMonth, accent }: { profile: Profil
   const [selectedSubject, setSelectedSubject] = useState("")
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState("")
+  const [showWordList, setShowWordList] = useState(true)
+  const [playingWord, setPlayingWord] = useState<string | null>(null)
+  const audioRef = useRef<HTMLAudioElement | null>(null)
 
   useEffect(() => {
     let active = true
@@ -43,7 +48,71 @@ export function MonthlyTest({ profile, initialMonth, accent }: { profile: Profil
     })
   }, [words])
 
+
   const subjectWords = words.filter((word) => word.subject === selectedSubject)
+
+  async function playWordPronunciation(word: string) {
+    setPlayingWord(word)
+    try {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel()
+      const cacheKey = word.trim().toLowerCase()
+      let audioUrl = pronunciationCache.get(cacheKey)
+
+      if (!audioUrl) {
+        const tokenRes = await getAzureSpeechToken()
+        if (tokenRes.success && tokenRes.token && tokenRes.region) {
+          const sdk = await import("microsoft-cognitiveservices-speech-sdk")
+          const speechConfig = sdk.SpeechConfig.fromAuthorizationToken(tokenRes.token, tokenRes.region)
+          speechConfig.speechSynthesisOutputFormat = sdk.SpeechSynthesisOutputFormat.Riff24Khz16BitMonoPcm
+          const synthesizer = new sdk.SpeechSynthesizer(speechConfig, null)
+          audioUrl = await new Promise<string>((resolve, reject) => {
+            synthesizer.speakTextAsync(
+              word,
+              (result) => {
+                if (result.reason === sdk.ResultReason.SynthesizingAudioCompleted) {
+                  resolve(URL.createObjectURL(new Blob([result.audioData], { type: "audio/wav" })))
+                } else {
+                  reject(new Error("발음을 만들지 못했어요."))
+                }
+                synthesizer.close()
+              },
+              (reason) => {
+                synthesizer.close()
+                reject(new Error(String(reason)))
+              }
+            )
+          })
+          pronunciationCache.set(cacheKey, audioUrl)
+        }
+      }
+
+      if (audioUrl) {
+        if (!audioRef.current) audioRef.current = new Audio()
+        audioRef.current.pause()
+        audioRef.current.src = audioUrl
+        await audioRef.current.play()
+      } else {
+        const utterance = new SpeechSynthesisUtterance(word)
+        utterance.lang = "en-US"
+        utterance.rate = 0.9
+        utterance.onend = () => setPlayingWord(null)
+        utterance.onerror = () => setPlayingWord(null)
+        window.speechSynthesis.speak(utterance)
+      }
+    } catch (error) {
+      console.error("월간 단어 발음 재생 실패:", error)
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        const utterance = new SpeechSynthesisUtterance(word)
+        utterance.lang = "en-US"
+        utterance.rate = 0.9
+        utterance.onend = () => setPlayingWord(null)
+        utterance.onerror = () => setPlayingWord(null)
+        window.speechSynthesis.speak(utterance)
+      } else {
+        setPlayingWord(null)
+      }
+    }
+  }
 
   return (
     <section className="flex flex-col gap-5">
@@ -109,6 +178,45 @@ export function MonthlyTest({ profile, initialMonth, accent }: { profile: Profil
           <div className="rounded-2xl border border-border bg-muted/40 px-4 py-3">
             <p className="text-sm font-black text-foreground">{month.replace("-", "년 ")}월 · {selectedSubject}</p>
             <p className="mt-1 text-xs text-muted-foreground">{subjectWords.length}개 단어만 시험 범위에 포함됩니다.</p>
+          </div>
+          <div className="overflow-hidden rounded-2xl border border-border bg-card">
+            <HapticButton
+              hapticLabel={showWordList ? "시험 단어 목록 접기" : "시험 단어 목록 펼치기"}
+              onClick={() => setShowWordList((current) => !current)}
+              wrapperClassName="relative flex w-full"
+              className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+            >
+              <span className="flex items-center gap-2 text-sm font-black text-foreground">
+                <BookOpenCheck className="size-4" style={{ color: accent }} />
+                시험 범위 단어 목록
+                <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-bold text-muted-foreground">{subjectWords.length}</span>
+              </span>
+              {showWordList ? <ChevronUp className="size-4 text-muted-foreground" /> : <ChevronDown className="size-4 text-muted-foreground" />}
+            </HapticButton>
+            {showWordList && (
+              <ul className="max-h-[min(55vh,440px)] overflow-y-auto border-t border-border p-2">
+                {subjectWords.map((word, index) => (
+                  <li key={word.id}>
+                    <HapticButton
+                      hapticLabel={`${word.word} 발음 듣기`}
+                      onClick={() => playWordPronunciation(word.word)}
+                      wrapperClassName="relative flex w-full"
+                      className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors hover:bg-muted/70 active:bg-muted"
+                    >
+                      <span className="w-6 shrink-0 text-center text-xs font-semibold tabular-nums text-muted-foreground">{index + 1}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block break-words text-sm font-black text-foreground">{word.word}</span>
+                        <span className="mt-0.5 block break-words text-xs text-muted-foreground">{word.meaning}</span>
+                      </span>
+                      <Volume2 className={`size-5 shrink-0 ${playingWord === word.word ? "animate-pulse" : ""}`} style={{ color: playingWord === word.word ? accent : "var(--muted-foreground)" }} />
+                    </HapticButton>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="border-t border-border bg-muted/30 px-4 py-2 text-[11px] text-muted-foreground">
+              영어 단어를 누르면 발음을 들을 수 있어요.
+            </p>
           </div>
           <WordQuiz
             key={`monthly-${profile}-${month}-${selectedSubject}`}
