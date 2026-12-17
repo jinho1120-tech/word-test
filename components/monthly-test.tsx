@@ -14,6 +14,7 @@ const pronunciationCache = new Map<string, string>()
 
 export function MonthlyTest({ profile, initialMonth, accent }: { profile: Profile; initialMonth: string; accent: string }) {
   const [month, setMonth] = useState(initialMonth)
+  const [questionCount, setQuestionCount] = useState("10")
   const [words, setWords] = useState<QuizWord[]>([])
   const [selectedSubject, setSelectedSubject] = useState("")
   const [isLoading, setIsLoading] = useState(true)
@@ -135,6 +136,11 @@ export function MonthlyTest({ profile, initialMonth, accent }: { profile: Profil
           className="block w-full min-w-0 max-w-full box-border appearance-none rounded-xl border border-input bg-background px-4 py-3 text-sm font-semibold text-foreground"
           style={{ width: "100%", minWidth: 0 }}
         />
+        <label className="mb-2 mt-4 block text-xs font-bold text-muted-foreground" htmlFor="monthly-test-question-count">한 번에 출제할 문제 수</label>
+        <select id="monthly-test-question-count" value={questionCount} onChange={(event) => setQuestionCount(event.target.value)} className="block w-full min-w-0 max-w-full box-border rounded-xl border border-input bg-background px-4 py-3 text-sm font-semibold text-foreground">
+          {[10, 20, 30, 50].map((count) => <option key={count} value={String(count)}>{count}개</option>)}
+          <option value="all">전체 ({subjectWords.length || words.length}개)</option>
+        </select>
         {isLoading ? (
           <div className="flex items-center justify-center gap-2 py-10 text-sm font-semibold text-muted-foreground">
             <Loader2 className="size-4 animate-spin" /> 해당 월의 단어를 모으고 있어요
@@ -231,6 +237,7 @@ export function MonthlyTest({ profile, initialMonth, accent }: { profile: Profil
             allowedQuizTypes={["standard", "context"]}
             initialQuizType="standard"
             monthlyTest
+            questionCount={questionCount === "all" ? subjectWords.length : Math.min(Number(questionCount), subjectWords.length)}
           />
         </div>
       )}
