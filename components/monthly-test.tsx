@@ -118,7 +118,7 @@ export function MonthlyTest({ profile, initialMonth, accent }: { profile: Profil
 
   return (
     <section className="flex flex-col gap-5">
-      <div className="rounded-3xl border border-border bg-card p-5 shadow-sm">
+      <div className="min-w-0 rounded-3xl border border-border bg-card p-5 shadow-sm">
         <div className="mb-3 flex items-center gap-2">
           <CalendarDays className="size-5" style={{ color: accent }} />
           <h2 className="text-base font-black text-foreground">월간 테스트</h2>
@@ -132,7 +132,8 @@ export function MonthlyTest({ profile, initialMonth, accent }: { profile: Profil
           type="month"
           value={month}
           onChange={(event) => setMonth(event.target.value)}
-          className="w-full rounded-xl border border-input bg-background px-4 py-3 text-sm font-semibold text-foreground"
+          className="block w-full min-w-0 max-w-full box-border appearance-none rounded-xl border border-input bg-background px-4 py-3 text-sm font-semibold text-foreground"
+          style={{ width: "100%", minWidth: 0 }}
         />
         {isLoading ? (
           <div className="flex items-center justify-center gap-2 py-10 text-sm font-semibold text-muted-foreground">
