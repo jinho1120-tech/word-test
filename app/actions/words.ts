@@ -51,7 +51,7 @@ export async function getWords(profile: string, date: string): Promise<WordEntry
 
 export async function getMonthlyWords(profile: string, month: string): Promise<WordEntry[]> {
   assertProfile(profile)
-  if (!/^\\d{4}-\\d{2}$/.test(month)) throw new Error("올바른 월을 선택해 주세요.")
+  if (!/^\d{4}-\d{2}$/.test(month)) throw new Error("올바른 월을 선택해 주세요.")
 
   const [year, monthNumber] = month.split("-").map(Number)
   if (monthNumber < 1 || monthNumber > 12) throw new Error("올바른 월을 선택해 주세요.")
