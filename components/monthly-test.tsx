@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState } from "react"
-import { CalendarDays, Loader2, BookOpenCheck, Volume2, ChevronDown, ChevronUp } from "lucide-react"
+import { CalendarDays, Loader2, BookOpenCheck, Volume2, ChevronDown, ChevronUp, Maximize2, X } from "lucide-react"
 import { getMonthlyWords, getAzureSpeechToken, type Profile } from "@/app/actions/words"
 import { WordQuiz, type QuizWord } from "@/components/word-quiz"
 import { HapticButton } from "@/components/haptic-button"
@@ -20,6 +20,7 @@ export function MonthlyTest({ profile, initialMonth, accent }: { profile: Profil
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState("")
   const [showWordList, setShowWordList] = useState(true)
+  const [isWordListFullscreen, setIsWordListFullscreen] = useState(false)
   const [playingWord, setPlayingWord] = useState<string | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
 
@@ -189,19 +190,24 @@ export function MonthlyTest({ profile, initialMonth, accent }: { profile: Profil
             <p className="mt-1 text-xs text-muted-foreground">{subjectWords.length}개 단어만 시험 범위에 포함됩니다.</p>
           </div>
           <div className="overflow-hidden rounded-2xl border border-border bg-card">
-            <HapticButton
-              hapticLabel={showWordList ? "시험 단어 목록 접기" : "시험 단어 목록 펼치기"}
-              onClick={() => setShowWordList((current) => !current)}
-              wrapperClassName="relative flex w-full"
-              className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
-            >
-              <span className="flex items-center gap-2 text-sm font-black text-foreground">
-                <BookOpenCheck className="size-4" style={{ color: accent }} />
-                시험 범위 단어 목록
-                <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-bold text-muted-foreground">{subjectWords.length}</span>
-              </span>
-              {showWordList ? <ChevronUp className="size-4 text-muted-foreground" /> : <ChevronDown className="size-4 text-muted-foreground" />}
-            </HapticButton>
+            <div className="flex items-center border-b border-border">
+              <HapticButton
+                hapticLabel={showWordList ? "시험 단어 목록 접기" : "시험 단어 목록 펼치기"}
+                onClick={() => setShowWordList((current) => !current)}
+                wrapperClassName="relative flex min-w-0 flex-1"
+                className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+              >
+                <span className="flex min-w-0 items-center gap-2 text-sm font-black text-foreground">
+                  <BookOpenCheck className="size-4 shrink-0" style={{ color: accent }} />
+                  <span className="truncate">시험 범위 단어 목록</span>
+                  <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-bold text-muted-foreground">{subjectWords.length}</span>
+                </span>
+                {showWordList ? <ChevronUp className="size-4 shrink-0 text-muted-foreground" /> : <ChevronDown className="size-4 shrink-0 text-muted-foreground" />}
+              </HapticButton>
+              <button type="button" aria-label="단어 목록 전체 화면으로 보기" onClick={() => setIsWordListFullscreen(true)} className="mr-3 flex size-10 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground active:scale-95">
+                <Maximize2 className="size-5" />
+              </button>
+            </div>
             {showWordList && (
               <ul className="max-h-[min(55vh,440px)] touch-pan-y overscroll-y-contain overflow-y-auto border-t border-border p-2" style={{ WebkitOverflowScrolling: "touch" }}>
                 {subjectWords.map((word, index) => (
@@ -230,6 +236,34 @@ export function MonthlyTest({ profile, initialMonth, accent }: { profile: Profil
               영어 단어를 누르면 발음을 들을 수 있어요.
             </p>
           </div>
+          {isWordListFullscreen && (
+            <div className="fixed inset-0 z-[100] flex flex-col bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
+              <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-3">
+                <div className="min-w-0">
+                  <p className="truncate text-base font-black text-foreground">시험 범위 단어 목록</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">{month.replace("-", "년 ")}월 · {selectedSubject} · {subjectWords.length}개</p>
+                </div>
+                <button type="button" aria-label="전체 화면 닫기" onClick={() => setIsWordListFullscreen(false)} className="flex size-11 shrink-0 items-center justify-center rounded-full border border-border bg-card text-foreground active:scale-95">
+                  <X className="size-6" />
+                </button>
+              </div>
+              <ul className="min-h-0 flex-1 touch-pan-y overscroll-y-contain overflow-y-auto p-3" style={{ WebkitOverflowScrolling: "touch" }}>
+                {subjectWords.map((word, index) => (
+                  <li key={word.id}>
+                    <button type="button" aria-label={`${word.word} 발음 듣기`} onClick={() => { haptic(); void playWordPronunciation(word.word) }} className="flex w-full items-center gap-4 rounded-xl px-4 py-4 text-left transition-colors hover:bg-muted/70 active:bg-muted">
+                      <span className="w-7 shrink-0 text-center text-sm font-semibold tabular-nums text-muted-foreground">{index + 1}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block break-words text-base font-black text-foreground">{word.word}</span>
+                        <span className="mt-1 block break-words text-sm text-muted-foreground">{word.meaning}</span>
+                      </span>
+                      <Volume2 className={`size-6 shrink-0 ${playingWord === word.word ? "animate-pulse" : ""}`} style={{ color: playingWord === word.word ? accent : "var(--muted-foreground)" }} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <p className="shrink-0 border-t border-border px-4 py-3 text-center text-xs text-muted-foreground">단어를 누르면 발음을 들을 수 있어요.</p>
+            </div>
+          )}
           <WordQuiz
             key={`monthly-${profile}-${month}-${selectedSubject}`}
             words={subjectWords}
