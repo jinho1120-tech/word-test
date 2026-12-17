@@ -90,7 +90,7 @@ function shuffle<T>(arr: T[]): T[] {
   return copy
 }
 
-export function WordQuiz({ words, accent, isMonsterMode = false, allowedQuizTypes, initialQuizType = "standard", monthlyTest = false }: { words: QuizWord[]; accent: string; isMonsterMode?: boolean; allowedQuizTypes?: QuizType[]; initialQuizType?: QuizType; monthlyTest?: boolean }) {
+export function WordQuiz({ words, accent, isMonsterMode = false, allowedQuizTypes, initialQuizType = "standard", monthlyTest = false, questionCount }: { words: QuizWord[]; accent: string; isMonsterMode?: boolean; allowedQuizTypes?: QuizType[]; initialQuizType?: QuizType; monthlyTest?: boolean; questionCount?: number }) {
   const [phase, setPhase] = useState<Phase>("start")
   const [deck, setDeck] = useState<QuizWord[]>([])
   const [index, setIndex] = useState(0)
@@ -583,7 +583,7 @@ export function WordQuiz({ words, accent, isMonsterMode = false, allowedQuizType
       setIsGenerating(true)
       setLoadingMsgIdx(0)
       
-      const countToTake = monthlyTest ? list.length : (quizType === "speaking" ? 5 : 10)
+      const countToTake = monthlyTest ? Math.min(questionCount ?? list.length, list.length) : (quizType === "speaking" ? 5 : 10)
       const d = shuffle(list).slice(0, countToTake) 
       const reqData = d.map(w => ({ word: w.word, meaning: w.meaning }))
       
@@ -619,7 +619,7 @@ export function WordQuiz({ words, accent, isMonsterMode = false, allowedQuizType
       setDeck(newDeck)
       setContextData(newContextData)
     } else {
-      initialDeck = shuffle(list)
+      initialDeck = shuffle(list).slice(0, monthlyTest ? Math.min(questionCount ?? list.length, list.length) : list.length)
       setDeck(initialDeck)
     }
 
