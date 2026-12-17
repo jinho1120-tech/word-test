@@ -90,6 +90,7 @@ export function MonthlyTest({ profile, initialMonth, accent }: { profile: Profil
         if (!audioRef.current) audioRef.current = new Audio()
         audioRef.current.pause()
         audioRef.current.src = audioUrl
+        audioRef.current.onended = () => setPlayingWord(null)
         await audioRef.current.play()
       } else {
         const utterance = new SpeechSynthesisUtterance(word)
