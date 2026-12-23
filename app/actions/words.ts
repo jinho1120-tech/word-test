@@ -1,8 +1,8 @@
 "use server"
 
 import { db } from "@/lib/db"
-import { wordEntries, type WordEntry } from "@/lib/db/schema"
-import { and, asc, desc, eq, gt, gte, lt } from "drizzle-orm"
+import { wordEntries, quizAttempts, wordDefenseDailyPlays, type WordEntry } from "@/lib/db/schema"
+import { and, asc, desc, eq, gt, gte, lt, sql } from "drizzle-orm"
 import { revalidatePath } from "next/cache"
 
 export type Profile = "지온" | "예온"
@@ -80,11 +80,145 @@ export async function getWrongWords(profile: string): Promise<WordEntry[]> {
     .orderBy(desc(wordEntries.wrongCount), asc(wordEntries.createdAt))
 }
 
+
+// ── 영단어 몬스터 디펜스 ─────────────────────────────────────────────
+// 게임 가능 조건: 그날 단어학습 문제 10개 이상 풀이 + 오답몬스터에 오답 0개, 하루 최대 3판.
+const WORD_DEFENSE_MIN_DAILY_QUESTIONS = 10
+const WORD_DEFENSE_DAILY_PLAY_LIMIT = 3
+
+export type WordDefenseStatus = {
+  dailyQuestionCount: number
+  minDailyQuestions: number
+  outstandingWrongCount: number
+  dailyPlayLimit: number
+  playsUsed: number
+  remainingPlays: number
+  eligible: boolean
+}
+
+function todayInSeoulForDefense() {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Seoul" })
+}
+
+// 이 앱은 별도 마이그레이션이 없어, 게임용 테이블은 없을 때만 만들어 둡니다.
+let wordDefenseTablesReady: Promise<void> | null = null
+function ensureWordDefenseTables() {
+  wordDefenseTablesReady ??= createWordDefenseTables().catch((error) => {
+    wordDefenseTablesReady = null
+    throw error
+  })
+  return wordDefenseTablesReady
+}
+
+async function createWordDefenseTables() {
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS quiz_attempts (
+      id serial PRIMARY KEY,
+      profile varchar(20) NOT NULL,
+      word_entry_id integer,
+      is_correct boolean NOT NULL,
+      answered_at timestamp NOT NULL DEFAULT now()
+    )`)
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS word_defense_daily_plays (
+      id serial PRIMARY KEY,
+      profile varchar(20) NOT NULL,
+      play_date varchar(10) NOT NULL,
+      plays_used integer NOT NULL DEFAULT 0,
+      created_at timestamp NOT NULL DEFAULT now(),
+      updated_at timestamp NOT NULL DEFAULT now()
+    )`)
+  await db.execute(sql`
+    CREATE UNIQUE INDEX IF NOT EXISTS word_defense_daily_plays_profile_date_unique
+    ON word_defense_daily_plays (profile, play_date)`)
+}
+
+async function getWordDefenseEligibility(profile: string) {
+  assertProfile(profile)
+  await ensureWordDefenseTables()
+  const today = todayInSeoulForDefense()
+  const dayStart = new Date(`${today}T00:00:00+09:00`)
+  const [questionCount] = await db.select({ total: sql<number>`count(*)::int` })
+    .from(quizAttempts)
+    .where(and(eq(quizAttempts.profile, profile), gte(quizAttempts.answeredAt, dayStart)))
+  const [wrongCount] = await db.select({ total: sql<number>`count(*)::int` })
+    .from(wordEntries)
+    .where(and(eq(wordEntries.profile, profile), gt(wordEntries.wrongCount, 0)))
+  const dailyQuestionCount = Number(questionCount?.total ?? 0)
+  const outstandingWrongCount = Number(wrongCount?.total ?? 0)
+  return {
+    today,
+    dailyQuestionCount,
+    outstandingWrongCount,
+    eligible: dailyQuestionCount >= WORD_DEFENSE_MIN_DAILY_QUESTIONS && outstandingWrongCount === 0,
+  }
+}
+
+export async function getWordDefenseStatus(profile: string): Promise<WordDefenseStatus> {
+  const eligibility = await getWordDefenseEligibility(profile)
+  const [usage] = await db.select({ playsUsed: wordDefenseDailyPlays.playsUsed })
+    .from(wordDefenseDailyPlays)
+    .where(and(eq(wordDefenseDailyPlays.profile, profile), eq(wordDefenseDailyPlays.playDate, eligibility.today)))
+    .limit(1)
+  const playsUsed = usage?.playsUsed ?? 0
+  return {
+    dailyQuestionCount: eligibility.dailyQuestionCount,
+    minDailyQuestions: WORD_DEFENSE_MIN_DAILY_QUESTIONS,
+    outstandingWrongCount: eligibility.outstandingWrongCount,
+    dailyPlayLimit: WORD_DEFENSE_DAILY_PLAY_LIMIT,
+    playsUsed,
+    remainingPlays: Math.max(0, WORD_DEFENSE_DAILY_PLAY_LIMIT - playsUsed),
+    eligible: eligibility.eligible,
+  }
+}
+
+export async function startWordDefenseGame(profile: string) {
+  const eligibility = await getWordDefenseEligibility(profile)
+  if (!eligibility.eligible) {
+    if (eligibility.dailyQuestionCount < WORD_DEFENSE_MIN_DAILY_QUESTIONS) {
+      throw new Error(`오늘 단어학습 문제를 ${WORD_DEFENSE_MIN_DAILY_QUESTIONS}개 이상 풀어야 몬스터 디펜스를 할 수 있어요. 현재 ${eligibility.dailyQuestionCount}개를 풀었어요.`)
+    }
+    throw new Error(`오답 몬스터가 ${eligibility.outstandingWrongCount}개 남아 있어요. 모두 물리친 뒤에 몬스터 디펜스를 할 수 있어요.`)
+  }
+  const result = await db.execute(sql`
+    INSERT INTO word_defense_daily_plays (profile, play_date, plays_used)
+    VALUES (${profile}, ${eligibility.today}, 1)
+    ON CONFLICT (profile, play_date)
+    DO UPDATE SET plays_used = word_defense_daily_plays.plays_used + 1, updated_at = now()
+    WHERE word_defense_daily_plays.plays_used < ${WORD_DEFENSE_DAILY_PLAY_LIMIT}
+    RETURNING plays_used
+  `)
+  const row = result.rows[0] as { plays_used: number } | undefined
+  if (!row) throw new Error(`오늘 몬스터 디펜스 ${WORD_DEFENSE_DAILY_PLAY_LIMIT}판을 모두 사용했어요. 내일 다시 도전해요!`)
+  revalidatePath("/")
+  return {
+    playsUsed: Number(row.plays_used),
+    remainingPlays: Math.max(0, WORD_DEFENSE_DAILY_PLAY_LIMIT - Number(row.plays_used)),
+    dailyPlayLimit: WORD_DEFENSE_DAILY_PLAY_LIMIT,
+  }
+}
+
+export async function getAllWords(profile: string): Promise<WordEntry[]> {
+  assertProfile(profile)
+  return db
+    .select()
+    .from(wordEntries)
+    .where(eq(wordEntries.profile, profile))
+    .orderBy(asc(wordEntries.assignmentDate), asc(wordEntries.createdAt))
+}
+
 export async function recordQuizResult(id: number, isCorrect: boolean) {
   const [word] = await db.select().from(wordEntries).where(eq(wordEntries.id, id))
   if (!word) return
   const newCount = isCorrect ? Math.max(0, word.wrongCount - 1) : word.wrongCount + 1
   await db.update(wordEntries).set({ wrongCount: newCount }).where(eq(wordEntries.id, id))
+  try {
+    await ensureWordDefenseTables()
+    await db.insert(quizAttempts).values({ profile: word.profile, wordEntryId: word.id, isCorrect })
+  } catch (error) {
+    // 풀이 기록 저장이 실패해도 오답 카운트 갱신은 유지합니다.
+    console.error("퀴즈 풀이 기록 저장 오류:", error)
+  }
   revalidatePath("/")
 }
 
