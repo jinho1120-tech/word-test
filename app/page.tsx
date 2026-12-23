@@ -1,4 +1,4 @@
-import { getWords, getWrongWords, getLatestActiveDate, type Profile } from "@/app/actions/words"
+import { getWords, getWrongWords, getAllWords, getWordDefenseStatus, getLatestActiveDate, type Profile } from "@/app/actions/words"
 import { StudyApp } from "@/components/study-app"
 import { DateNav } from "@/components/date-nav"
 import { ProfileSelector } from "@/components/profile-selector"
@@ -38,6 +38,8 @@ export default async function Page({
   const active = PROFILES.find((p) => p.name === profile)!
   const words = await getWords(profile, date)
   const wrongWords = await getWrongWords(profile)
+  const allWords = await getAllWords(profile)
+  const defenseStatus = await getWordDefenseStatus(profile)
 
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col gap-6 px-4 py-8">
@@ -51,7 +53,7 @@ export default async function Page({
 
       <DateNav profile={profile} date={date} today={today} accent={active.accent} />
 
-      <StudyApp profile={profile} date={date} words={words} wrongWords={wrongWords} accent={active.accent} />
+      <StudyApp profile={profile} date={date} words={words} wrongWords={wrongWords} allWords={allWords} defenseStatus={defenseStatus} accent={active.accent} />
     </main>
   )
 }

@@ -5,7 +5,7 @@ import { haptic } from "@/lib/haptics"
 
 interface HapticButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick"> {
   onClick?: () => void
-  hapticLabel: string
+  hapticLabel?: string
   wrapperClassName?: string
   stopPropagation?: boolean
   children: ReactNode
@@ -14,7 +14,7 @@ interface HapticButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>
 export function HapticButton({
   onClick,
   hapticLabel,
-  wrapperClassName = "relative inline-block",
+  wrapperClassName,
   stopPropagation = false,
   disabled,
   className,
@@ -22,7 +22,7 @@ export function HapticButton({
   ...rest
 }: HapticButtonProps) {
   return (
-    <span className={wrapperClassName}>
+    <span className={wrapperClassName ?? `relative inline-flex align-middle ${className?.includes("w-full") || className?.includes("flex-1") ? "w-full flex-1" : ""}`}>
       <button
         type="button"
         aria-hidden="true"
@@ -39,7 +39,7 @@ export function HapticButton({
         {...({ switch: "" } as Record<string, string>)}
         checked={false}
         disabled={disabled}
-        aria-label={hapticLabel}
+        aria-label={hapticLabel ?? "버튼"}
         className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10 m-0 disabled:cursor-not-allowed"
         onClick={stopPropagation ? (e) => e.stopPropagation() : undefined}
         onMouseDown={(e) => e.preventDefault()} // 💡 입력창 포커스 뺏김 완벽 방지!
